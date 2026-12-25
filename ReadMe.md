@@ -58,4 +58,7 @@ in the razor markup for the ToggleComponent. Or turn it off once the app starts 
 Let me know if you find this game fun or useful by leaving a star please.
 
 # Updates
+12.25.2026: DataJuggler.BlazorAudio was updated. This fixed a bug where it works on
+IIS and Visual Studio. Previous version only worked in VS.
+
 11.14.2026: This project has been updated to .NET 11
