@@ -32,6 +32,7 @@
     </ToggleComponent>
     <Label Name="InningLabel" Parent="this" Text="@("Inning: " + Inning)" ClassName="inninglabel"></Label>    
     <Label Name="TricksLabel" Parent="this" Text="@("Tricks: " + Tricks)" ClassName="trickslabel"></Label>
+    <Label Name="VersionLabel" Parent="this" Text="@VersionText" ClassName="versionlabel"></Label>
     <ImageButton ButtonNumber="1" Name="CardButton1" Unit="vw" HeightUnit="vh"
         Height="13.48" Width="5.42" ClickHandler="@ButtonClicked" Position="fixed" Parent="this"
         Left="15.9" Top="15.3"></ImageButton>
@@ -202,9 +203,9 @@
     </ImageButton>
     <ImageButton Name="OptionsButton" Position="fixed" ClickHandler="@ButtonClicked"
         ImageUrl="../Images/RedButton.png" TextColor="@Color.White" Unit="vw" 
-        HeightUnit="vh" ButtonNumber="103" Parent="this" Height="4" Width="8" 
+        HeightUnit="vh" ButtonNumber="103" Parent="this" Height="4" Width="7.2" 
         Left="1.2" Top="90.6" FontSize="1.28" Text="Options"
-        TextLeft="3.08" TextTop="90.6" TextAlign="center">
+        TextLeft="2.77" TextTop="90.6" TextAlign="center">
     </ImageButton>
     <ImageButton Name="ExposeCardsButton" Position="fixed" ClickHandler="@ButtonClicked"
         ImageUrl="../Images/RedButton.png" TextColor="@Color.White" Unit="vw" 

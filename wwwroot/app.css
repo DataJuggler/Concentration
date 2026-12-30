@@ -283,3 +283,16 @@ h1:focus {
         margin-bottom: 4vmin;
     }
 }
+
+/* Version, top left corner */
+.versionlabel
+{
+    position: fixed;
+    left: 1.2vw;
+    top: 1vh;
+    width: 14vw;
+    color: lemonchiffon;
+    opacity: 0.6;
+    font-size: 2.6vh;
+    white-space: nowrap;
+}

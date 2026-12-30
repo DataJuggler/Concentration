@@ -13,6 +13,7 @@ using DataJuggler.RandomShuffler.Objects;
 using DataJuggler.UltimateHelper;
 using Microsoft.AspNetCore.Components;
 using System.Drawing;
+using System.Reflection;
 using System.Runtime.Versioning;
 
 #endregion
@@ -3512,6 +3513,46 @@ namespace Concentration.Components.Pages
             {
                 get { return tricksLabel; }
                 set { tricksLabel = value; }
+            }
+            #endregion
+            
+            #region VersionText
+            /// <summary>
+            /// This read only property returns the version of this app, from the Version in Concentration.csproj.
+            /// </summary>
+            public string VersionText
+            {
+                get
+                {
+                    // initial value
+                    string versionText = "";
+
+                    // get the version attribute
+                    AssemblyInformationalVersionAttribute versionAttribute = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>();
+
+                    // if the version attribute exists
+                    if ((NullHelper.Exists(versionAttribute)) && (TextHelper.Exists(versionAttribute.InformationalVersion)))
+                    {
+                        // get the version
+                        string version = versionAttribute.InformationalVersion;
+
+                        // .NET can add a + and the git commit at the end, so remove it
+                        int plusIndex = version.IndexOf('+');
+
+                        // if the + was found
+                        if (plusIndex > 0)
+                        {
+                            // keep only the version number
+                            version = version.Substring(0, plusIndex);
+                        }
+
+                        // set the return value
+                        versionText = "Version " + version;
+                    }
+
+                    // return value
+                    return versionText;
+                }
             }
             #endregion
             
