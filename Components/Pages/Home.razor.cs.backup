@@ -1,14 +1,19 @@
-﻿
+
 
 #region using statements
 
 using DataJuggler.Blazor.Components;
+using DataJuggler.Blazor.Components.Enumerations;
 using DataJuggler.Blazor.Components.Interfaces;
+using DataJuggler.BlazorAudio;
 using DataJuggler.PlayingCards;
 using DataJuggler.PlayingCards.Enumerations;
-using System.Runtime.Versioning;
+using DataJuggler.PlayingCards.Objects;
 using DataJuggler.RandomShuffler.Objects;
 using DataJuggler.UltimateHelper;
+using Microsoft.AspNetCore.Components;
+using System.Drawing;
+using System.Runtime.Versioning;
 
 #endregion
 
@@ -24,11 +29,15 @@ namespace Concentration.Components.Pages
     {
         
         #region Private Variables
+        private List<ImageButton> cards;
         private int consectutiveCards;
         private int inning;
-        private int firstCardTurnedOverValue;
+        private int tricks;
+        private CardInfo firstCardTurnedOver;
+        private List<CardInfo> cardsTurnedOverThisInning;
         private Dealer dealer;
         private string noBorderStyle;
+        private ToggleComponent soundOption;
         private ImageButton cardButton1;
         private ImageButton cardButton10;
         private ImageButton cardButton11;
@@ -81,7 +90,25 @@ namespace Concentration.Components.Pages
         private ImageButton cardButton7;
         private ImageButton cardButton8;
         private ImageButton cardButton9;
+        private BlazorAudioPlayer audioPlayer;
         private ImageComponent logo;
+        private ImageButton newGameButton;
+        private ImageButton exposeCardsButton;        
+        private Label inningLabel;
+        private Label tricksLabel;
+        private bool selecting;
+        private Point selectionStart;
+        private Point selectionEnd;
+        private bool selectionVisible;
+        private ImageButton instructionButton;
+        private bool showInstructions;
+        private bool shuffling;
+        private bool showShufflingMessage;
+        private bool showOptions;
+        private bool quickShuffle;
+        private CookieService cookieService;
+        private ImageButton optionsButton;
+        private ToggleComponent quickShuffleToggle;
         #endregion
 
         #region Constructor
@@ -90,11 +117,8 @@ namespace Concentration.Components.Pages
         /// </summary>
         public Home()
         {
-            // Create the Dealer object
-            Dealer = new Dealer(PlatformEnum.Blazor, DeckEnum.TheGildedDeck, CardBackEnum.EmeraldLabyrinth);
-
-            // test only
-            int cards = Dealer.Shuffler.CardsCount;
+            // Perform initializations for this object
+            Init();
         }
         #endregion
 
@@ -106,29 +130,71 @@ namespace Concentration.Components.Pages
         /// </summary>
         public void ButtonClicked(int buttonNumber, string buttonText)
         {
-            if (buttonNumber == 100)
+            // if the cards are being shuffled
+            if (Shuffling)
             {
+                // ignore all clicks until the cards are dealt face down
+            }
+            else if (buttonNumber == 100)
+            {
+                // Call New Game (runs in the background, so the shuffle can pause between deals)
+                _ = NewGame();
+            }
+            else if (buttonNumber == 101)
+            {
+                // Expose Cards Toggle
+                if (HasExposeCardsButton)
+                {
+                    if (ExposeCardsButton.Text == "Expose Cards")
+                    {
+                        // toggle the text
+                        ExposeCardsButton.SetText("Hide Cards");
+
+                        // Expose all the cards
+                        ExposeCards(true);
+                    }
+                    else
+                    {
+                        // toggle the text
+                        ExposeCardsButton.SetText("Expose Cards");
+
+                        // Show the card backs again
+                        ExposeCards(false);
+                    }
+                }
+            }
+            else if (buttonNumber == 102)
+            {
+                // Show the instructions
+                ShowInstructions = true;
+
+                // Update the UI
+                Refresh();
+            }
+            else if (buttonNumber == 103)
+            {
+                // Show the options
+                ShowOptions = true;
+
+                // Update the UI
+                Refresh();
             }
             else
             {
+                 // find the cardButton
+                ImageButton cardButton = GetCardButton(buttonNumber);
+
                 // get the card
                 Card card = Dealer.Shuffler.Cards[buttonNumber -1];
-
-                if (FirstCardTurnedOverValue == 0)
-                {
-                    // Set the FirstCard
-                    firstCardTurnedOverValue = card.CardValue;
-                }
-                else
-                {
-                
-                }
 
                 // toggle
                 card.Exposed = !card.Exposed;
 
-                // find the cardButton
-                ImageButton cardButton = GetCardButton(buttonNumber);
+                // create thisCard
+                CardInfo thisCard = new CardInfo();
+                thisCard.Card = card.CardName;
+                thisCard.Suit = card.Suit;
+                thisCard.CardButton = cardButton;
 
                 // if the cardButton exists
                 if (NullHelper.Exists(cardButton))
@@ -138,6 +204,9 @@ namespace Concentration.Components.Pages
                     {
                         // Load this Card (Sets the Path)
                         Dealer.LoadCard(card);
+
+                        // Set the card
+                        cardButton.Tag = card;
 
                         // get the path to this card
                         string path = card.Path;
@@ -154,6 +223,124 @@ namespace Concentration.Components.Pages
                         cardButton.SetImageUrl(Dealer.CardBackImage.Path);
                     }
                 }
+
+                // If this is the first card turned over this inning
+                // There is not a FirstCardTurnedOver yet.
+                if (NullHelper.IsNull(FirstCardTurnedOver))
+                {
+                    // Increment the value for Inning
+                    Inning++;
+
+                    // if the value for HasInningLabel is true
+                    if (HasInningLabel)
+                    {
+                        // Display the Inning Change
+                        InningLabel.SetTextValue("Inning: " + Inning);
+
+                        // Update
+                        InningLabel.Refresh();
+                    }
+
+                    // Recreate the list
+                    CardsTurnedOverThisInning = new List<CardInfo>();
+
+                    // Set the FirstCard
+                    FirstCardTurnedOver = thisCard;
+
+                    // add this card
+                    CardsTurnedOverThisInning.Add(thisCard);
+                }
+                else if ((card.CardName == FirstCardTurnedOver.Card) && (!CardsTurnedOverThisInning.Any(x => x.Suit == card.Suit)))
+                {
+                    // continue this inning
+
+                    // add this card
+                    CardsTurnedOverThisInning.Add(thisCard);
+
+                    // if all four were added
+                    if (CardsTurnedOverThisInning.Count == 4)
+                    {
+                        // Increment the value for Tricks
+                        Tricks++;
+
+                        // if the value for HasTricksLabel is true
+                        if (HasTricksLabel)
+                        {
+                            // Display the Tricks value                                
+                            TricksLabel.SetTextValue("Tricks: " + Tricks);
+
+                            // Refresh
+                            TricksLabel.Refresh();
+                        }
+
+                        // if the Audio Player exists and PlaySound is true
+                        if ((HasAudioPlayer) && (PlaySound))
+                        {
+                            // get the current directory
+                            string directory = Environment.CurrentDirectory;
+
+                            // set the audioFile
+                            string audioFile = Path.Combine(directory, @"wwwroot\Sounds\Success1.mp3");                            
+
+                            // Set the AudioUrl
+                            AudioPlayer.SetAudioUrl(audioFile);
+
+                            // Play
+                            AudioPlayer.PlayOrPause();
+                        }
+
+                        // now hide the four cards
+
+                        // Iterate the collection of ImageButton objects
+                        foreach (CardInfo cardInfo in CardsTurnedOverThisInning.ToList())
+                        {
+                            // hide this card
+                            cardInfo.CardButton.SetVisible(false);
+                        }
+
+                        // reset
+                        FirstCardTurnedOver = null;
+                        CardsTurnedOverThisInning = new List<CardInfo>();
+
+                        // if only 4 cards are left
+                        if (Tricks == 12)
+                        {
+                            // auto solve the last 4 cards
+                            AutoSolve();
+                        }
+                    }
+                }
+                else
+                {
+                    // add this card
+                    CardsTurnedOverThisInning.Add(thisCard);
+
+                    // Display the new Inning
+                    this.InningLabel.SetTextValue("Inning: " + Inning);
+
+                    // If the CardsTurnedOverThisInning collection exists and has one or more items
+                    if (ListHelper.HasOneOrMoreItems(CardsTurnedOverThisInning))
+                    {
+                        // Iterate the collection of ImageButton objects
+                        foreach (CardInfo cardInfo in CardsTurnedOverThisInning.ToList())
+                        {
+                            // We must find the card for this cardButton and set it to Exposed = false;
+                            Card tempCard = Dealer.Shuffler.Cards[cardInfo.CardButton.ButtonNumber - 1];
+
+                            // reset
+                            tempCard.Exposed = false;
+
+                            // change back to a card back
+                            cardInfo.CardButton.SetImageUrlWithDelay(Dealer.CardBackImage.Path, 1600);
+                        }
+                    }
+
+                    // Start a new inning, by setting this to null
+                    FirstCardTurnedOver = null;
+
+                    // reset
+                    CardsTurnedOverThisInning = new List<CardInfo>();
+                }
             }
         }
         #endregion
@@ -161,10 +348,154 @@ namespace Concentration.Components.Pages
         #endregion
         
         #region Methods
+
+            #region AutoSolve()
+            /// <summary>
+            /// This method turns over the last 4 cards, awards the final trick and slides the cards off the screen
+            /// </summary>
+            public void AutoSolve()
+            {
+                // get the cards still on the table
+                List<ImageButton> remainingCards = Enumerable.Range(1, 52).Select(x => GetCardButton(x)).Where(x => (x != null) && (x.Visible)).ToList();
+
+                // if exactly 4 cards are left
+                if (ListHelper.HasExactlyXItems(remainingCards, 4))
+                {
+                    // Iterate the collection of ImageButton objects
+                    foreach (ImageButton cardButton in remainingCards)
+                    {
+                        // get the card
+                        Card card = Dealer.Shuffler.Cards[cardButton.ButtonNumber - 1];
+
+                        // turn it face up
+                        card.Exposed = true;
+                        Dealer.LoadCard(card);
+                        cardButton.SetImageUrl(card.Path);
+
+                        // make sure animation is enabled
+                        cardButton.SetAnimatable(true);
+
+                        // slide far enough to clear the screen
+                        cardButton.SetSlideDistance(110);
+
+                        // hide the card when it finishes
+                        cardButton.SetHideOnAnimationEnd(true);
+
+                        // wait 1 second so the player can see the cards, then slide
+                        cardButton.SetAnimationDelay(1);
+                        cardButton.StartAnimation();
+                    }
+
+                    // Increment the value for Tricks and Inning
+                    Tricks++;
+                    Inning++;
+
+                    // if the value for HasInningLabel is true
+                    if (HasInningLabel)
+                    {
+                        // Display the Inning
+                        InningLabel.SetTextValue("Inning: " + Inning);
+
+                        // Refresh
+                        InningLabel.Refresh();
+                    }
+
+                    // if the value for HasTricksLabel is true
+                    if (HasTricksLabel)
+                    {
+                        // Display the Tricks value
+                        TricksLabel.SetTextValue("Tricks: " + Tricks);
+
+                        // Refresh
+                        TricksLabel.Refresh();
+                    }
+                }
+            }
+            #endregion
+
+            #region CloseInstructions()
+            /// <summary>
+            /// This method hides the instructions popup
+            /// </summary>
+            public void CloseInstructions()
+            {
+                // Hide the instructions
+                ShowInstructions = false;
+            }
+            #endregion
+
+            #region DisplayLabels()
+            /// <summary>
+            /// Displays the current Inning and Tricks values
+            /// </summary>
+            public void DisplayLabels()
+            {
+                // if the InningLabel exists
+                if (HasInningLabel)
+                {
+                    // Display the Inning value
+                    InningLabel.SetTextValue("Inning: " + Inning);
+
+                    // Refresh
+                    InningLabel.Refresh();
+                }
+
+                // if the TricksLabel exists
+                if (HasTricksLabel)
+                {
+                    // Display the Tricks value
+                    TricksLabel.SetTextValue("Tricks: " + Tricks);
+
+                    // Refresh
+                    TricksLabel.Refresh();
+                }
+            }
+            #endregion
+            
+            #region ExposeCards(bool expose)
+            /// <summary>
+            /// Expose Cards
+            /// </summary>
+            public void ExposeCards(bool expose)
+            {
+                // if the value for HasCards is true
+                if ((HasCards) && (HasDealer))
+                {
+                    // Iterate the collection of ImageButton objects
+                    foreach (ImageButton cardButton in Cards)
+                    {
+                        // if the value for expose is true
+                        if (expose)
+                        {
+                            // get the card
+                            Card card = cardButton.Tag as Card;
+
+                            // If the card object exists
+                            if (NullHelper.Exists(card))
+                            {
+                                // get the path for this card
+                                string path = Dealer.GetCardPath(card);
+
+                                // Show this card
+                                cardButton.SetImageUrl(path);
+
+                                // Show this card
+                                cardButton.SetVisible(true);
+                            }
+                        }
+                        else
+                        {   
+                            // show the card back
+                            cardButton.SetImageUrl(Dealer.CardBackImage.Path);
+                        }
+                    }
+                }
+            }
+            #endregion
             
             #region GetImageButton()
             /// <summary>
-            /// returns the Image Button
+            /// returns the Image Button for the buttonNumber
             /// </summary>
             public ImageButton GetCardButton(int buttonNumber)
             {
@@ -594,6 +925,158 @@ namespace Concentration.Components.Pages
                 return cardButton;
             }
             #endregion
+
+            #region Init()
+            /// <summary>
+            /// This method performs initializations for this object (game state only)
+            /// </summary>
+            public void Init()
+            {
+                // Create the Dealer object
+                Dealer = new Dealer(PlatformEnum.Blazor, DeckEnum.TheGildedDeck, CardBackEnum.EmeraldLabyrinth);
+
+                // Reset
+                Inning = 0;
+                Tricks = 0;
+                FirstCardTurnedOver = null;
+                CardsTurnedOverThisInning = new List<CardInfo>();
+
+                // if the cards do not exist
+                if (!HasCards)
+                {
+                    // erase
+                    Cards = new List<ImageButton>();
+                }
+            }
+            #endregion
+            
+            #region NewGame()
+            /// <summary>
+            /// New Game. The cards are shuffled and dealt face up 7 times so the player can see
+            /// the shuffle (this also loads every card image), then shuffled one more time face down.
+            /// If Quick Shuffle is on (Options), the cards are shuffled one time face down.
+            /// </summary>
+            public async Task NewGame()
+            {
+                // Shuffling, so clicks are ignored until the cards are dealt face down
+                Shuffling = true;
+
+                // Reset the game state (creates a new Dealer)
+                Init();
+
+                // Display Inning: 0 and Tricks: 0
+                DisplayLabels();
+
+                // if the player turned on Quick Shuffle in Options
+                if (QuickShuffle)
+                {
+                    // Shuffle the cards (the original way, face down)
+                    Dealer.Shuffle();
+
+                    // Reset the cards and card buttons (face down)
+                    ResetCards();
+                }
+                else
+                {
+                    // Show the Shuffling message for 3 seconds (runs alongside the deals below)
+                    _ = ShowShuffling();
+
+                    // Shuffle and deal face up 7 times
+                    for (int x = 0; x < 7; x++)
+                    {
+                        // Shuffle one time
+                        Dealer.Shuffle(1);
+
+                        // Reset the cards and card buttons
+                        ResetCards();
+
+                        // Show the cards face up (each card button refreshes itself)
+                        ExposeCards(true);
+
+                        // Pause long enough for the player to see this deal
+                        await Task.Delay(750);
+                    }
+
+                    // Shuffle one more time face down, so the last face up deal can't be memorized
+                    Dealer.Shuffle(1);
+
+                    // Reset the cards and card buttons (face down)
+                    ResetCards();
+                }
+
+                // Done shuffling
+                Shuffling = false;
+            }
+            #endregion
+            
+            #region ShowShuffling()
+            /// <summary>
+            /// This method shows the Shuffling message for 3 seconds.
+            /// The fade in and fade out are done by the shufflingbox class in app.css.
+            /// </summary>
+            public async Task ShowShuffling()
+            {
+                // Show the message
+                ShowShufflingMessage = true;
+
+                // Update the UI
+                Refresh();
+
+                // Wait 3 seconds
+                await Task.Delay(3000);
+
+                // Hide the message
+                ShowShufflingMessage = false;
+
+                // Update the UI
+                Refresh();
+            }
+            #endregion
+            
+            #region CloseOptions()
+            /// <summary>
+            /// This method hides the options popup
+            /// </summary>
+            public void CloseOptions()
+            {
+                // Hide the options
+                ShowOptions = false;
+            }
+            #endregion
+            
+            #region OnAfterRenderAsync(bool firstRender)
+            /// <summary>
+            /// This method is called after the page renders. The first time, the saved options are loaded
+            /// from a cookie (cookies are read with JavaScript, which can only run after the first render).
+            /// </summary>
+            protected override async Task OnAfterRenderAsync(bool firstRender)
+            {
+                // if this is the first render and the CookieService exists
+                if ((firstRender) && (NullHelper.Exists(CookieService)))
+                {
+                    // Load the Quick Shuffle choice
+                    string quickShuffleValue = await CookieService.GetCookieAsync("QuickShuffle");
+
+                    // Set the value
+                    QuickShuffle = (quickShuffleValue == "True");
+                }
+            }
+            #endregion
+            
+            #region SaveQuickShuffle()
+            /// <summary>
+            /// This method saves the Quick Shuffle choice in a cookie for a year
+            /// </summary>
+            public async Task SaveQuickShuffle()
+            {
+                // if the CookieService exists
+                if (NullHelper.Exists(CookieService))
+                {
+                    // Save the choice
+                    await CookieService.SetCookieAsync("QuickShuffle", QuickShuffle.ToString(), 365);
+                }
+            }
+            #endregion
             
             #region ReceiveData(Message message)
             /// <summary>
@@ -601,7 +1084,15 @@ namespace Concentration.Components.Pages
             /// </summary>
             public void ReceiveData(Message message)
             {
+                // if the message came from the Quick Shuffle toggle
+                if ((NullHelper.Exists(message, message.Sender)) && (message.Sender.Name == "QuickShuffleToggle"))
+                {
+                    // store the choice
+                    QuickShuffle = message.CheckedValue;
 
+                    // Save the choice in a cookie, so it is remembered next time (runs in the background)
+                    _ = SaveQuickShuffle();
+                }
             }
             #endregion
             
@@ -624,227 +1115,368 @@ namespace Concentration.Components.Pages
             /// This method is used to store child controls that are on this component or page
             /// </summary>
             public void Register(IBlazorComponent component)
-            {
+            { 
+                if (component is ToggleComponent tempToggleComponent)
+                {
+                    // There are two toggles now, so check the name
+                    if (component.Name == "SoundOption")
+                    {
+                        // Set the SoundOption
+                        SoundOption = tempToggleComponent;
+                    }
+                    else if (component.Name == "QuickShuffleToggle")
+                    {
+                        // Set the QuickShuffleToggle
+                        QuickShuffleToggle = tempToggleComponent;
+                    }
+                }
+                if (component is BlazorAudioPlayer tempAudioPlayer)
+                {
+                    // Set the AudioPlayer
+                    AudioPlayer = tempAudioPlayer;
+
+                    // hide
+                    AudioPlayer.SetVisible(false);
+                }
                 if (component is ImageButton tempImageButton)
                 {
-                    // Set the ImageUrl
-                    tempImageButton.SetImageUrl(Dealer.CardBackImage.Path);
-                    tempImageButton.SetVisible(true);
+                    if (tempImageButton.ButtonNumber >= 100)
+                    {
+                        // store the ImageButton components
+                        if (component.Name == "NewGameButton")
+                        {
+                            // register the NewGameButton
+                            NewGameButton = tempImageButton;
+                        }
+                        else if (component.Name == "ExposeCardsButton")
+                        {
+                            // register the ExposeCardsButton
+                            ExposeCardsButton = tempImageButton;
+                        }
+                        else if (component.Name == "InstructionButton")
+                        {
+                            // register the InstructionButton
+                            InstructionButton = tempImageButton;
+                        }
+                        else if (component.Name == "OptionsButton")
+                        {
+                            // register the OptionsButton
+                            OptionsButton = tempImageButton;
+                        }
+                    }
+                    else
+                    {
+                        // Register is called again every time this page re-renders, so only
+                        // set up each card the first time it registers
+                        if (!Cards.Contains(tempImageButton))
+                        {
+                            // hide all the card buttons for now
+                            tempImageButton.SetVisible(false);
 
-                    // store the ImageButton components
-                    if (component.Name == "CardButton9")
-                    {
-                        CardButton9 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton8")
-                    {
-                        CardButton8 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton7")
-                    {
-                        CardButton7 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton6")
-                    {
-                        CardButton6 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton52")
-                    {
-                        CardButton52 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton51")
-                    {
-                        CardButton51 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton50")
-                    {
-                        CardButton50 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton5")
-                    {
-                        CardButton5 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton49")
-                    {
-                        CardButton49 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton48")
-                    {
-                        CardButton48 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton47")
-                    {
-                        CardButton47 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton46")
-                    {
-                        CardButton46 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton45")
-                    {
-                        CardButton45 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton44")
-                    {
-                        CardButton44 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton43")
-                    {
-                        CardButton43 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton42")
-                    {
-                        CardButton42 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton41")
-                    {
-                        CardButton41 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton40")
-                    {
-                        CardButton40 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton4")
-                    {
-                        CardButton4 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton39")
-                    {
-                        CardButton39 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton38")
-                    {
-                        CardButton38 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton37")
-                    {
-                        CardButton37 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton36")
-                    {
-                        CardButton36 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton35")
-                    {
-                        CardButton35 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton34")
-                    {
-                        CardButton34 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton33")
-                    {
-                        CardButton33 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton32")
-                    {
-                        CardButton32 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton31")
-                    {
-                        CardButton31 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton30")
-                    {
-                        CardButton30 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton3")
-                    {
-                        CardButton3 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton29")
-                    {
-                        CardButton29 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton28")
-                    {
-                        CardButton28 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton27")
-                    {
-                        CardButton27 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton26")
-                    {
-                        CardButton26 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton25")
-                    {
-                        CardButton25 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton24")
-                    {
-                        CardButton24 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton23")
-                    {
-                        CardButton23 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton22")
-                    {
-                        CardButton22 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton21")
-                    {
-                        CardButton21 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton20")
-                    {
-                        CardButton20 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton2")
-                    {
-                        CardButton2 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton19")
-                    {
-                        CardButton19 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton18")
-                    {
-                        CardButton18 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton17")
-                    {
-                        CardButton17 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton16")
-                    {
-                        CardButton16 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton15")
-                    {
-                        CardButton15 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton14")
-                    {
-                        CardButton14 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton13")
-                    {
-                        CardButton13 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton12")
-                    {
-                        CardButton12 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton11")
-                    {
-                        CardButton11 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton10")
-                    {
-                        CardButton10 = tempImageButton;
-                    }
-                    else if (component.Name == "CardButton1")
-                    {
-                        CardButton1 = tempImageButton;
+                            // Add this card
+                            this.Cards.Add(tempImageButton);
+
+                            // wiring up animation
+
+                            // enable animation
+                            tempImageButton.SetAnimatable(true);
+
+                            // slide right, far enough to clear the screen                       
+                            tempImageButton.SetAnimationDirection(AnimationDirectionEnum.Right);
+                            tempImageButton.SetSlideDistance(110);
+
+                            // take 3 seconds to slide off
+                            tempImageButton.SetAnimationDuration(7);
+
+                            // no delay
+                            tempImageButton.SetAnimationDelay(0);
+
+                            // hide the card when it finishes
+                            tempImageButton.SetHideOnAnimationEnd(true);
+                        }
+                    
+                        // determine the action by the image number
+                        if (component.Name == "CardButton9")
+                        {
+                            CardButton9 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton8")
+                        {
+                            CardButton8 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton7")
+                        {
+                            CardButton7 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton6")
+                        {
+                            CardButton6 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton51")
+                        {
+                            CardButton51 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton52")
+                        {
+                            CardButton52 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton50")
+                        {
+                            CardButton50 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton5")
+                        {
+                            CardButton5 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton49")
+                        {
+                            CardButton49 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton48")
+                        {
+                            CardButton48 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton47")
+                        {
+                            CardButton47 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton46")
+                        {
+                            CardButton46 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton45")
+                        {
+                            CardButton45 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton44")
+                        {
+                            CardButton44 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton43")
+                        {
+                            CardButton43 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton42")
+                        {
+                            CardButton42 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton41")
+                        {
+                            CardButton41 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton40")
+                        {
+                            CardButton40 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton4")
+                        {
+                            CardButton4 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton39")
+                        {
+                            CardButton39 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton38")
+                        {
+                            CardButton38 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton37")
+                        {
+                            CardButton37 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton36")
+                        {
+                            CardButton36 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton35")
+                        {
+                            CardButton35 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton34")
+                        {
+                            CardButton34 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton33")
+                        {
+                            CardButton33 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton32")
+                        {
+                            CardButton32 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton31")
+                        {
+                            CardButton31 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton30")
+                        {
+                            CardButton30 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton3")
+                        {
+                            CardButton3 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton29")
+                        {
+                            CardButton29 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton28")
+                        {
+                            CardButton28 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton27")
+                        {
+                            CardButton27 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton26")
+                        {
+                            CardButton26 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton25")
+                        {
+                            CardButton25 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton24")
+                        {
+                            CardButton24 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton23")
+                        {
+                            CardButton23 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton22")
+                        {
+                            CardButton22 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton21")
+                        {
+                            CardButton21 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton20")
+                        {
+                            CardButton20 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton2")
+                        {
+                            CardButton2 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton19")
+                        {
+                            CardButton19 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton18")
+                        {
+                            CardButton18 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton17")
+                        {
+                            CardButton17 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton16")
+                        {
+                            CardButton16 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton15")
+                        {
+                            CardButton15 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton14")
+                        {
+                            CardButton14 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton13")
+                        {
+                            CardButton13 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton12")
+                        {
+                            CardButton12 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton11")
+                        {
+                            CardButton11 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton10")
+                        {
+                            CardButton10 = tempImageButton;
+                        }
+                        else if (component.Name == "CardButton1")
+                        {
+                            CardButton1 = tempImageButton;
+                        }
                     }
                 }
                 else if (component is ImageComponent tempImageComponent)
                 {
-                    // store the Logo component
-                    Logo = tempImageComponent;
+                    // store the ImageComponent component
+                    if (component.Name == "Logo")
+                    {
+                        Logo = tempImageComponent;
+                    }
+                }
+                else if (component is Label tempLabel)
+                {
+                    // If the InningLabel component
+                    if (component.Name == "InningLabel")
+                    {
+                        // store the InningLabel
+                        InningLabel = tempLabel;
+                    }
+                    // If the InningLabel component
+                    else if (component.Name == "TricksLabel")
+                    {
+                        // store the TricksLabel
+                        TricksLabel = tempLabel;
+                    }
+                }
+            }
+            #endregion
+
+            #region ResetCards()
+            /// <summary>
+            /// Resets every card and every card button for a new game
+            /// </summary>
+            public void ResetCards()
+            {
+                if ((HasDealer) && (Dealer.HasShuffler) && (Dealer.Shuffler.HasCards))
+                {
+                    for (int x = 1; x <= 52; x++)
+                    {
+                        // get this card
+                        Card card = Dealer.Shuffler.Cards[x - 1];
+
+                        // if the card exists
+                        if (NullHelper.Exists(card))
+                        {
+                            // not exposed
+                            card.Exposed = false;
+                        }
+
+                        // find the card button
+                        ImageButton cardButton = GetCardButton(x);
+
+                        // if the button was found
+                        if (NullHelper.Exists(cardButton))
+                        {
+                            // stop animating                            
+                            cardButton.StopAnimation();
+
+                            // remove this
+                            cardButton.SetHideOnAnimationEnd(false);
+
+                            // Set the card
+                            cardButton.Tag = card;
+
+                            // erase
+                            cardButton.SetSlideDistance(0);
+                            
+                            // show the card back
+                            cardButton.SetImageUrl(Dealer.CardBackImage.Path);                            
+
+                             // show this card
+                            cardButton.SetVisible(true);
+                        }
+                    }
                 }
             }
             #endregion
@@ -852,6 +1484,17 @@ namespace Concentration.Components.Pages
         #endregion
         
         #region Properties
+            
+            #region AudioPlayer
+            /// <summary>
+            /// This property gets or sets the value for 'AudioPlayer'.
+            /// </summary>
+            public BlazorAudioPlayer AudioPlayer
+            {
+                get { return audioPlayer; }
+                set { audioPlayer = value; }
+            }
+            #endregion
             
             #region CardButton1
             /// <summary>
@@ -1425,6 +2068,41 @@ namespace Concentration.Components.Pages
             }
             #endregion
             
+            #region Cards
+            /// <summary>
+            /// This property gets or sets the value for 'Cards'.
+            /// </summary>
+            public List<ImageButton> Cards
+            {
+                get { return cards; }
+                set { cards = value; }
+            }
+            #endregion
+            
+            #region CardsTurnedOverThisInning
+            /// <summary>
+            /// This property gets or sets the value for 'CardsTurnedOverThisInning'.
+            /// </summary>
+            public List<CardInfo> CardsTurnedOverThisInning
+            {
+                get { return cardsTurnedOverThisInning; }
+                set { cardsTurnedOverThisInning = value; }
+            }
+            #endregion
+            
+            #region CookieService
+            /// <summary>
+            /// This property gets or sets the value for 'CookieService'.
+            /// [Inject] tells Blazor to fill this in from the services registered in Program.cs.
+            /// </summary>
+            [Inject]
+            public CookieService CookieService
+            {
+                get { return cookieService; }
+                set { cookieService = value; }
+            }
+            #endregion
+            
             #region ConsectutiveCards
             /// <summary>
             /// This property gets or sets the value for 'ConsectutiveCards'.
@@ -1447,14 +2125,42 @@ namespace Concentration.Components.Pages
             }
             #endregion
             
-            #region FirstCardTurnedOverValue
+            #region ExposeCardsButton
             /// <summary>
-            /// This property gets or sets the value for 'FirstCardTurnedOverValue'.
+            /// This property gets or sets the value for 'ExposeCardsButton'.
             /// </summary>
-            public int FirstCardTurnedOverValue
+            public ImageButton ExposeCardsButton
             {
-                get { return firstCardTurnedOverValue; }
-                set { firstCardTurnedOverValue = value; }
+                get { return exposeCardsButton; }
+                set { exposeCardsButton = value; }
+            }
+            #endregion
+            
+            #region FirstCardTurnedOver
+            /// <summary>
+            /// This property gets or sets the value for 'FirstCardTurnedOver'.
+            /// </summary>
+            public CardInfo FirstCardTurnedOver
+            {
+                get { return firstCardTurnedOver; }
+                set { firstCardTurnedOver = value; }
+            }
+            #endregion
+            
+            #region HasAudioPlayer
+            /// <summary>
+            /// This property returns true if this object has an 'AudioPlayer'.
+            /// </summary>
+            public bool HasAudioPlayer
+            {
+                get
+                {
+                    // initial value
+                    bool hasAudioPlayer = (AudioPlayer != null);
+
+                    // return value
+                    return hasAudioPlayer;
+                }
             }
             #endregion
             
@@ -2342,6 +3048,108 @@ namespace Concentration.Components.Pages
             }
             #endregion
             
+            #region HasCards
+            /// <summary>
+            /// This property returns true if this object has a 'Cards'.
+            /// </summary>
+            public bool HasCards
+            {
+                get
+                {
+                    // initial value
+                    bool hasCards = (Cards != null);
+
+                    // return value
+                    return hasCards;
+                }
+            }
+            #endregion
+            
+            #region HasCardsTurnedOverThisInning
+            /// <summary>
+            /// This property returns true if this object has a 'CardsTurnedOverThisInning'.
+            /// </summary>
+            public bool HasCardsTurnedOverThisInning
+            {
+                get
+                {
+                    // initial value
+                    bool hasCardsTurnedOverThisInning = (CardsTurnedOverThisInning != null);
+
+                    // return value
+                    return hasCardsTurnedOverThisInning;
+                }
+            }
+            #endregion
+            
+            #region HasDealer
+            /// <summary>
+            /// This property returns true if this object has a 'Dealer'.
+            /// </summary>
+            public bool HasDealer
+            {
+                get
+                {
+                    // initial value
+                    bool hasDealer = (Dealer != null);
+
+                    // return value
+                    return hasDealer;
+                }
+            }
+            #endregion
+            
+            #region HasExposeCardsButton
+            /// <summary>
+            /// This property returns true if this object has an 'ExposeCardsButton'.
+            /// </summary>
+            public bool HasExposeCardsButton
+            {
+                get
+                {
+                    // initial value
+                    bool hasExposeCardsButton = (ExposeCardsButton != null);
+
+                    // return value
+                    return hasExposeCardsButton;
+                }
+            }
+            #endregion
+            
+            #region HasInningLabel
+            /// <summary>
+            /// This property returns true if this object has an 'InningLabel'.
+            /// </summary>
+            public bool HasInningLabel
+            {
+                get
+                {
+                    // initial value
+                    bool hasInningLabel = (InningLabel != null);
+
+                    // return value
+                    return hasInningLabel;
+                }
+            }
+            #endregion
+            
+            #region HasInstructionButton
+            /// <summary>
+            /// This property returns true if this object has an 'InstructionButton'.
+            /// </summary>
+            public bool HasInstructionButton
+            {
+                get
+                {
+                    // initial value
+                    bool hasInstructionButton = (InstructionButton != null);
+
+                    // return value
+                    return hasInstructionButton;
+                }
+            }
+            #endregion
+            
             #region HasLogo
             /// <summary>
             /// This property returns true if this object has a 'Logo'.
@@ -2359,6 +3167,91 @@ namespace Concentration.Components.Pages
             }
             #endregion
             
+            #region HasNewGameButton
+            /// <summary>
+            /// This property returns true if this object has a 'NewGameButton'.
+            /// </summary>
+            public bool HasNewGameButton
+            {
+                get
+                {
+                    // initial value
+                    bool hasNewGameButton = (NewGameButton != null);
+
+                    // return value
+                    return hasNewGameButton;
+                }
+            }
+            #endregion
+            
+            #region HasOptionsButton
+            /// <summary>
+            /// This property returns true if this object has an 'OptionsButton'.
+            /// </summary>
+            public bool HasOptionsButton
+            {
+                get
+                {
+                    // initial value
+                    bool hasOptionsButton = (OptionsButton != null);
+
+                    // return value
+                    return hasOptionsButton;
+                }
+            }
+            #endregion
+            
+            #region HasQuickShuffleToggle
+            /// <summary>
+            /// This property returns true if this object has a 'QuickShuffleToggle'.
+            /// </summary>
+            public bool HasQuickShuffleToggle
+            {
+                get
+                {
+                    // initial value
+                    bool hasQuickShuffleToggle = (QuickShuffleToggle != null);
+
+                    // return value
+                    return hasQuickShuffleToggle;
+                }
+            }
+            #endregion
+            
+            #region HasSoundOption
+            /// <summary>
+            /// This property returns true if this object has a 'SoundOption'.
+            /// </summary>
+            public bool HasSoundOption
+            {
+                get
+                {
+                    // initial value
+                    bool hasSoundOption = (SoundOption != null);
+
+                    // return value
+                    return hasSoundOption;
+                }
+            }
+            #endregion
+            
+            #region HasTricksLabel
+            /// <summary>
+            /// This property returns true if this object has a 'TricksLabel'.
+            /// </summary>
+            public bool HasTricksLabel
+            {
+                get
+                {
+                    // initial value
+                    bool hasTricksLabel = (TricksLabel != null);
+
+                    // return value
+                    return hasTricksLabel;
+                }
+            }
+            #endregion
+            
             #region Inning
             /// <summary>
             /// This property gets or sets the value for 'Inning'.
@@ -2367,6 +3260,28 @@ namespace Concentration.Components.Pages
             {
                 get { return inning; }
                 set { inning = value; }
+            }
+            #endregion
+            
+            #region InningLabel
+            /// <summary>
+            /// This property gets or sets the value for 'InningLabel'.
+            /// </summary>
+            public Label InningLabel
+            {
+                get { return inningLabel; }
+                set { inningLabel = value; }
+            }
+            #endregion
+            
+            #region InstructionButton
+            /// <summary>
+            /// This property gets or sets the value for 'InstructionButton'.
+            /// </summary>
+            public ImageButton InstructionButton
+            {
+                get { return instructionButton; }
+                set { instructionButton = value; }
             }
             #endregion
             
@@ -2381,6 +3296,17 @@ namespace Concentration.Components.Pages
             }
             #endregion
             
+            #region NewGameButton
+            /// <summary>
+            /// This property gets or sets the value for 'NewGameButton'.
+            /// </summary>
+            public ImageButton NewGameButton
+            {
+                get { return newGameButton; }
+                set { newGameButton = value; }
+            }
+            #endregion
+            
             #region NoBorderStyle
             /// <summary>
             /// This property gets or sets the value for 'NoBorderStyle'.
@@ -2392,9 +3318,189 @@ namespace Concentration.Components.Pages
             }
             #endregion
             
+            #region OptionsButton
+            /// <summary>
+            /// This property gets or sets the value for 'OptionsButton'.
+            /// </summary>
+            public ImageButton OptionsButton
+            {
+                get { return optionsButton; }
+                set { optionsButton = value; }
+            }
+            #endregion
+            
+            #region PlaySound
+            /// <summary>
+            /// This read only property returns the value of PlaySound from the object SoundOption.
+            /// </summary>
+            public bool PlaySound
+            {
+
+                get
+                {
+                    // initial value
+                    bool playSound = false;
+
+                    // if SoundOption exists
+                    if (SoundOption != null)
+                    {
+                        // set the return value
+                        playSound = SoundOption.On;
+                    }
+
+                    // return value
+                    return playSound;
+                }
+            }
+            #endregion
+
+            #region QuickShuffle
+            /// <summary>
+            /// This property gets or sets the value for 'QuickShuffle'.
+            /// </summary>
+            public bool QuickShuffle
+            {
+                get { return quickShuffle; }
+                set { quickShuffle = value; }
+            }
+            #endregion
+            
+            #region QuickShuffleToggle
+            /// <summary>
+            /// This property gets or sets the value for 'QuickShuffleToggle'.
+            /// </summary>
+            public ToggleComponent QuickShuffleToggle
+            {
+                get { return quickShuffleToggle; }
+                set { quickShuffleToggle = value; }
+            }
+            #endregion
+            
+            #region Selecting
+            /// <summary>
+            /// This property gets or sets the value for 'Selecting'.
+            /// </summary>
+            public bool Selecting
+            {
+                get { return selecting; }
+                set { selecting = value; }
+            }
+            #endregion
+            
+            #region SelectionEnd
+            /// <summary>
+            /// This property gets or sets the value for 'SelectionEnd'.
+            /// </summary>
+            public Point SelectionEnd
+            {
+                get { return selectionEnd; }
+                set { selectionEnd = value; }
+            }
+            #endregion
+            
+            #region SelectionStart
+            /// <summary>
+            /// This property gets or sets the value for 'SelectionStart'.
+            /// </summary>
+            public Point SelectionStart
+            {
+                get { return selectionStart; }
+                set { selectionStart = value; }
+            }
+            #endregion
+            
+            #region SelectionVisible
+            /// <summary>
+            /// This property gets or sets the value for 'SelectionVisible'.
+            /// </summary>
+            public bool SelectionVisible
+            {
+                get { return selectionVisible; }
+                set { selectionVisible = value; }
+            }
+            #endregion
+            
+            #region ShowInstructions
+            /// <summary>
+            /// This property gets or sets the value for 'ShowInstructions'.
+            /// </summary>
+            public bool ShowInstructions
+            {
+                get { return showInstructions; }
+                set { showInstructions = value; }
+            }
+            #endregion
+            
+            #region ShowOptions
+            /// <summary>
+            /// This property gets or sets the value for 'ShowOptions'.
+            /// </summary>
+            public bool ShowOptions
+            {
+                get { return showOptions; }
+                set { showOptions = value; }
+            }
+            #endregion
+            
+            #region ShowShufflingMessage
+            /// <summary>
+            /// This property gets or sets the value for 'ShowShufflingMessage'.
+            /// </summary>
+            public bool ShowShufflingMessage
+            {
+                get { return showShufflingMessage; }
+                set { showShufflingMessage = value; }
+            }
+            #endregion
+            
+            #region Shuffling
+            /// <summary>
+            /// This property gets or sets the value for 'Shuffling'.
+            /// </summary>
+            public bool Shuffling
+            {
+                get { return shuffling; }
+                set { shuffling = value; }
+            }
+            #endregion
+            
+            #region SoundOption
+            /// <summary>
+            /// This property gets or sets the value for 'SoundOption'.
+            /// </summary>
+            public ToggleComponent SoundOption
+            {
+                get { return soundOption; }
+                set { soundOption = value; }
+            }
+            #endregion
+            
+            #region Tricks
+            /// <summary>
+            /// This property gets or sets the value for 'Tricks'.
+            /// </summary>
+            public int Tricks
+            {
+                get { return tricks; }
+                set { tricks = value; }
+            }
+            #endregion
+            
+            #region TricksLabel
+            /// <summary>
+            /// This property gets or sets the value for 'TricksLabel'.
+            /// </summary>
+            public Label TricksLabel
+            {
+                get { return tricksLabel; }
+                set { tricksLabel = value; }
+            }
+            #endregion
+            
         #endregion
         
     }
     #endregion
 
 }
+

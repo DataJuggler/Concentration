@@ -126,3 +126,160 @@ h1:focus {
 .form-floating > .form-control-plaintext:focus::placeholder, .form-floating > .form-control:focus::placeholder {
     text-align: start;
 }
+
+/* Instructions popup */
+.instructionsoverlay {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100vw;
+    height: 100vh;
+    background-color: rgba(0, 0, 0, 0.6);
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    animation: instructionsoverlayfadein 0.3s ease-out;
+}
+
+.instructionspanel {
+    width: 44vw;
+    padding: 3vh 2.4vw;
+    background-color: #222831;
+    border: 0.3vh solid LemonChiffon;
+    border-radius: 1.2vh;
+    box-shadow: 0 1vh 4vh rgba(0, 0, 0, 0.6);
+    color: White;
+    font-family: Calibri;
+    font-size: 2.4vh;
+    animation: instructionspanelfadein 0.4s ease-out;
+}
+
+.instructionslogo {
+    display: block;
+    margin: 0 auto 1vh auto;
+    height: 6vh;
+}
+
+.instructionstitle {
+    font-size: 3.6vh;
+    color: LemonChiffon;
+    text-align: center;
+    margin-bottom: 1.6vh;
+}
+
+.suitred {
+    color: #E53935;
+}
+
+.suitblack {
+    color: Black;
+    text-shadow: 0 0 0.3vh LemonChiffon, 0 0 0.3vh LemonChiffon;
+}
+
+.instructionslist li {
+    margin-bottom: 1vh;
+}
+
+.instructionsclosebutton {
+    display: block;
+    margin: 2vh auto 0 auto;
+    padding: 1vh 3vw;
+    background-color: #B22222;
+    color: White;
+    border: none;
+    border-radius: 0.8vh;
+    font-size: 2.4vh;
+    cursor: pointer;
+}
+
+.instructionsclosebutton:hover {
+    background-color: #D32F2F;
+}
+
+@keyframes instructionsoverlayfadein {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes instructionspanelfadein {
+    from { opacity: 0; transform: translateY(3vh) scale(0.96); }
+    to { opacity: 1; transform: none; }
+}
+
+/* Shuffling message, shown for 3 seconds at the start of a new game */
+.shufflingbox {
+    position: fixed;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    width: 24vw;
+    padding: 3vh 0;
+    background-color: #222831;
+    border: 0.3vh solid LemonChiffon;
+    border-radius: 1.2vh;
+    box-shadow: 0 1vh 4vh rgba(0, 0, 0, 0.6);
+    color: LemonChiffon;
+    font-family: Calibri;
+    font-size: 6vh;
+    text-align: center;
+    z-index: 1000;
+    animation: shufflingfade 3s ease-in-out forwards;
+}
+
+@keyframes shufflingfade {
+    0% { opacity: 0; }
+    10% { opacity: 1; }
+    80% { opacity: 1; }
+    100% { opacity: 0; }
+}
+
+/* Options popup (uses the instructions overlay and panel) */
+.optionspanel {
+    width: 34vw;
+}
+
+.optionsrow {
+    display: flex;
+    justify-content: center;
+    margin: 1vh 0 2vh 0;
+}
+
+.optionsnote {
+    text-align: center;
+    white-space: nowrap;
+    font-size: 2vh;
+    color: LightGray;
+}
+
+/* Message for phones. Hidden on computers and tablets, shown by the media query below. */
+.mobilemessage {
+    display: none;
+}
+
+/* Phones: narrow in portrait, or a touch screen that is short in landscape */
+@media (max-width: 600px), (pointer: coarse) and (max-height: 500px) {
+    .mobilemessage {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: 100vw;
+        height: 100vh;
+        z-index: 2000;
+        background-color: #222831;
+        color: LemonChiffon;
+        font-family: Calibri;
+        font-size: 5vmin;
+        text-align: center;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 0 6vw;
+    }
+
+    .mobilemessagelogo {
+        width: 70vmin;
+        margin-bottom: 4vmin;
+    }
+}

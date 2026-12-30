@@ -11,6 +11,7 @@ using DataJuggler.PlayingCards.Enumerations;
 using DataJuggler.PlayingCards.Objects;
 using DataJuggler.RandomShuffler.Objects;
 using DataJuggler.UltimateHelper;
+using Microsoft.AspNetCore.Components;
 using System.Drawing;
 using System.Runtime.Versioning;
 
@@ -99,6 +100,16 @@ namespace Concentration.Components.Pages
         private Point selectionStart;
         private Point selectionEnd;
         private bool selectionVisible;
+        private ImageButton instructionButton;
+        private bool showInstructions;
+        private bool shuffling;
+        private bool showShufflingMessage;
+        private bool showOptions;
+        private bool quickShuffle;
+        private bool soundOff;
+        private CookieService cookieService;
+        private ImageButton optionsButton;
+        private ToggleComponent quickShuffleToggle;
         #endregion
 
         #region Constructor
@@ -120,11 +131,15 @@ namespace Concentration.Components.Pages
         /// </summary>
         public void ButtonClicked(int buttonNumber, string buttonText)
         {
-            // if the new game button was clicked
-            if (buttonNumber == 100)
+            // if the cards are being shuffled
+            if (Shuffling)
             {
-                // Call New Game
-                NewGame();
+                // ignore all clicks until the cards are dealt face down
+            }
+            else if (buttonNumber == 100)
+            {
+                // Call New Game (runs in the background, so the shuffle can pause between deals)
+                _ = NewGame();
             }
             else if (buttonNumber == 101)
             {
@@ -148,6 +163,22 @@ namespace Concentration.Components.Pages
                         ExposeCards(false);
                     }
                 }
+            }
+            else if (buttonNumber == 102)
+            {
+                // Show the instructions
+                ShowInstructions = true;
+
+                // Update the UI
+                Refresh();
+            }
+            else if (buttonNumber == 103)
+            {
+                // Show the options
+                ShowOptions = true;
+
+                // Update the UI
+                Refresh();
             }
             else
             {
@@ -380,6 +411,17 @@ namespace Concentration.Components.Pages
                         TricksLabel.Refresh();
                     }
                 }
+            }
+            #endregion
+
+            #region CloseInstructions()
+            /// <summary>
+            /// This method hides the instructions popup
+            /// </summary>
+            public void CloseInstructions()
+            {
+                // Hide the instructions
+                ShowInstructions = false;
             }
             #endregion
 
@@ -911,21 +953,129 @@ namespace Concentration.Components.Pages
             
             #region NewGame()
             /// <summary>
-            /// New Game
+            /// New Game. The cards are shuffled and dealt face up 7 times so the player can see
+            /// the shuffle (this also loads every card image), then shuffled one more time face down.
+            /// If Quick Shuffle is on (Options), the cards are shuffled one time face down.
             /// </summary>
-            public void NewGame()
+            public async Task NewGame()
             {
+                // Shuffling, so clicks are ignored until the cards are dealt face down
+                Shuffling = true;
+
                 // Reset the game state (creates a new Dealer)
                 Init();
 
-                // Shuffle the cards
-                Dealer.Shuffle();
-
-                // Reset the cards and card buttons
-                ResetCards();
-
                 // Display Inning: 0 and Tricks: 0
                 DisplayLabels();
+
+                // if the player turned on Quick Shuffle in Options
+                if (QuickShuffle)
+                {
+                    // Shuffle the cards (the original way, face down)
+                    Dealer.Shuffle();
+
+                    // Reset the cards and card buttons (face down)
+                    ResetCards();
+                }
+                else
+                {
+                    // Show the Shuffling message for 3 seconds (runs alongside the deals below)
+                    _ = ShowShuffling();
+
+                    // Shuffle and deal face up 7 times
+                    for (int x = 0; x < 7; x++)
+                    {
+                        // Shuffle one time
+                        Dealer.Shuffle(1);
+
+                        // Reset the cards and card buttons
+                        ResetCards();
+
+                        // Show the cards face up (each card button refreshes itself)
+                        ExposeCards(true);
+
+                        // Pause long enough for the player to see this deal
+                        await Task.Delay(750);
+                    }
+
+                    // Shuffle one more time face down, so the last face up deal can't be memorized
+                    Dealer.Shuffle(1);
+
+                    // Reset the cards and card buttons (face down)
+                    ResetCards();
+                }
+
+                // Done shuffling
+                Shuffling = false;
+            }
+            #endregion
+            
+            #region ShowShuffling()
+            /// <summary>
+            /// This method shows the Shuffling message for 3 seconds.
+            /// The fade in and fade out are done by the shufflingbox class in app.css.
+            /// </summary>
+            public async Task ShowShuffling()
+            {
+                // Show the message
+                ShowShufflingMessage = true;
+
+                // Update the UI
+                Refresh();
+
+                // Wait 3 seconds
+                await Task.Delay(3000);
+
+                // Hide the message
+                ShowShufflingMessage = false;
+
+                // Update the UI
+                Refresh();
+            }
+            #endregion
+            
+            #region CloseOptions()
+            /// <summary>
+            /// This method hides the options popup
+            /// </summary>
+            public void CloseOptions()
+            {
+                // Hide the options
+                ShowOptions = false;
+            }
+            #endregion
+            
+            #region OnAfterRenderAsync(bool firstRender)
+            /// <summary>
+            /// This method is called after the page renders. The first time, the saved options are loaded
+            /// from a cookie (cookies are read with JavaScript, which can only run after the first render).
+            /// </summary>
+            protected override async Task OnAfterRenderAsync(bool firstRender)
+            {
+                // if this is the first render and the CookieService exists
+                if ((firstRender) && (NullHelper.Exists(CookieService)))
+                {
+                    // Load the Quick Shuffle choice
+                    string quickShuffleValue = await CookieService.GetCookieAsync("QuickShuffle");
+
+                    // Set the value
+                    QuickShuffle = (quickShuffleValue == "True");
+                }
+            }
+            #endregion
+            
+            #region SaveQuickShuffle()
+            /// <summary>
+            /// This method saves the Quick Shuffle choice in a cookie for a year
+            /// </summary>
+            public async Task SaveQuickShuffle()
+            {
+                // if the CookieService exists
+                if (NullHelper.Exists(CookieService))
+                {
+                    // Save the choice
+                    await CookieService.SetCookieAsync("QuickShuffle", QuickShuffle.ToString(), 365);
+                }
             }
             #endregion
             
@@ -935,7 +1085,21 @@ namespace Concentration.Components.Pages
             /// </summary>
             public void ReceiveData(Message message)
             {
+                // if the message came from the Quick Shuffle toggle
+                if ((NullHelper.Exists(message, message.Sender)) && (message.Sender.Name == "QuickShuffleToggle"))
+                {
+                    // store the choice
+                    QuickShuffle = message.CheckedValue;
 
+                    // Save the choice in a cookie, so it is remembered next time (runs in the background)
+                    _ = SaveQuickShuffle();
+                }
+                // if the message came from the Sound toggle
+                else if ((NullHelper.Exists(message, message.Sender)) && (message.Sender.Name == "SoundOption"))
+                {
+                    // store the choice, so a re-render of this page keeps it
+                    SoundOff = !message.CheckedValue;
+                }
             }
             #endregion
             
@@ -961,8 +1125,17 @@ namespace Concentration.Components.Pages
             { 
                 if (component is ToggleComponent tempToggleComponent)
                 {
-                    // Set the SoundOption
-                    SoundOption = tempToggleComponent;    
+                    // There are two toggles now, so check the name
+                    if (component.Name == "SoundOption")
+                    {
+                        // Set the SoundOption
+                        SoundOption = tempToggleComponent;
+                    }
+                    else if (component.Name == "QuickShuffleToggle")
+                    {
+                        // Set the QuickShuffleToggle
+                        QuickShuffleToggle = tempToggleComponent;
+                    }
                 }
                 if (component is BlazorAudioPlayer tempAudioPlayer)
                 {
@@ -987,32 +1160,47 @@ namespace Concentration.Components.Pages
                             // register the ExposeCardsButton
                             ExposeCardsButton = tempImageButton;
                         }
+                        else if (component.Name == "InstructionButton")
+                        {
+                            // register the InstructionButton
+                            InstructionButton = tempImageButton;
+                        }
+                        else if (component.Name == "OptionsButton")
+                        {
+                            // register the OptionsButton
+                            OptionsButton = tempImageButton;
+                        }
                     }
                     else
                     {
-                        // hide all the card buttons for now
-                        tempImageButton.SetVisible(false);
+                        // Register is called again every time this page re-renders, so only
+                        // set up each card the first time it registers
+                        if (!Cards.Contains(tempImageButton))
+                        {
+                            // hide all the card buttons for now
+                            tempImageButton.SetVisible(false);
 
-                        // Add this card
-                        this.Cards.Add(tempImageButton);
+                            // Add this card
+                            this.Cards.Add(tempImageButton);
 
-                        // wiring up animation
+                            // wiring up animation
 
-                        // enable animation
-                        tempImageButton.SetAnimatable(true);
+                            // enable animation
+                            tempImageButton.SetAnimatable(true);
 
-                        // slide right, far enough to clear the screen                       
-                        tempImageButton.SetAnimationDirection(AnimationDirectionEnum.Right);
-                        tempImageButton.SetSlideDistance(110);
+                            // slide right, far enough to clear the screen                       
+                            tempImageButton.SetAnimationDirection(AnimationDirectionEnum.Right);
+                            tempImageButton.SetSlideDistance(110);
 
-                        // take 3 seconds to slide off
-                        tempImageButton.SetAnimationDuration(7);
+                            // take 3 seconds to slide off
+                            tempImageButton.SetAnimationDuration(7);
 
-                        // no delay
-                        tempImageButton.SetAnimationDelay(0);
+                            // no delay
+                            tempImageButton.SetAnimationDelay(0);
 
-                        // hide the card when it finishes
-                        tempImageButton.SetHideOnAnimationEnd(true);
+                            // hide the card when it finishes
+                            tempImageButton.SetHideOnAnimationEnd(true);
+                        }
                     
                         // determine the action by the image number
                         if (component.Name == "CardButton9")
@@ -1906,6 +2094,19 @@ namespace Concentration.Components.Pages
             {
                 get { return cardsTurnedOverThisInning; }
                 set { cardsTurnedOverThisInning = value; }
+            }
+            #endregion
+            
+            #region CookieService
+            /// <summary>
+            /// This property gets or sets the value for 'CookieService'.
+            /// [Inject] tells Blazor to fill this in from the services registered in Program.cs.
+            /// </summary>
+            [Inject]
+            public CookieService CookieService
+            {
+                get { return cookieService; }
+                set { cookieService = value; }
             }
             #endregion
             
@@ -2939,6 +3140,23 @@ namespace Concentration.Components.Pages
             }
             #endregion
             
+            #region HasInstructionButton
+            /// <summary>
+            /// This property returns true if this object has an 'InstructionButton'.
+            /// </summary>
+            public bool HasInstructionButton
+            {
+                get
+                {
+                    // initial value
+                    bool hasInstructionButton = (InstructionButton != null);
+
+                    // return value
+                    return hasInstructionButton;
+                }
+            }
+            #endregion
+            
             #region HasLogo
             /// <summary>
             /// This property returns true if this object has a 'Logo'.
@@ -2952,6 +3170,57 @@ namespace Concentration.Components.Pages
 
                     // return value
                     return hasLogo;
+                }
+            }
+            #endregion
+            
+            #region HasNewGameButton
+            /// <summary>
+            /// This property returns true if this object has a 'NewGameButton'.
+            /// </summary>
+            public bool HasNewGameButton
+            {
+                get
+                {
+                    // initial value
+                    bool hasNewGameButton = (NewGameButton != null);
+
+                    // return value
+                    return hasNewGameButton;
+                }
+            }
+            #endregion
+            
+            #region HasOptionsButton
+            /// <summary>
+            /// This property returns true if this object has an 'OptionsButton'.
+            /// </summary>
+            public bool HasOptionsButton
+            {
+                get
+                {
+                    // initial value
+                    bool hasOptionsButton = (OptionsButton != null);
+
+                    // return value
+                    return hasOptionsButton;
+                }
+            }
+            #endregion
+            
+            #region HasQuickShuffleToggle
+            /// <summary>
+            /// This property returns true if this object has a 'QuickShuffleToggle'.
+            /// </summary>
+            public bool HasQuickShuffleToggle
+            {
+                get
+                {
+                    // initial value
+                    bool hasQuickShuffleToggle = (QuickShuffleToggle != null);
+
+                    // return value
+                    return hasQuickShuffleToggle;
                 }
             }
             #endregion
@@ -3012,6 +3281,17 @@ namespace Concentration.Components.Pages
             }
             #endregion
             
+            #region InstructionButton
+            /// <summary>
+            /// This property gets or sets the value for 'InstructionButton'.
+            /// </summary>
+            public ImageButton InstructionButton
+            {
+                get { return instructionButton; }
+                set { instructionButton = value; }
+            }
+            #endregion
+            
             #region Logo
             /// <summary>
             /// This property gets or sets the value for 'Logo'.
@@ -3045,6 +3325,17 @@ namespace Concentration.Components.Pages
             }
             #endregion
             
+            #region OptionsButton
+            /// <summary>
+            /// This property gets or sets the value for 'OptionsButton'.
+            /// </summary>
+            public ImageButton OptionsButton
+            {
+                get { return optionsButton; }
+                set { optionsButton = value; }
+            }
+            #endregion
+            
             #region PlaySound
             /// <summary>
             /// This read only property returns the value of PlaySound from the object SoundOption.
@@ -3070,6 +3361,28 @@ namespace Concentration.Components.Pages
             }
             #endregion
 
+            #region QuickShuffle
+            /// <summary>
+            /// This property gets or sets the value for 'QuickShuffle'.
+            /// </summary>
+            public bool QuickShuffle
+            {
+                get { return quickShuffle; }
+                set { quickShuffle = value; }
+            }
+            #endregion
+            
+            #region QuickShuffleToggle
+            /// <summary>
+            /// This property gets or sets the value for 'QuickShuffleToggle'.
+            /// </summary>
+            public ToggleComponent QuickShuffleToggle
+            {
+                get { return quickShuffleToggle; }
+                set { quickShuffleToggle = value; }
+            }
+            #endregion
+            
             #region Selecting
             /// <summary>
             /// This property gets or sets the value for 'Selecting'.
@@ -3114,6 +3427,61 @@ namespace Concentration.Components.Pages
             }
             #endregion
             
+            #region ShowInstructions
+            /// <summary>
+            /// This property gets or sets the value for 'ShowInstructions'.
+            /// </summary>
+            public bool ShowInstructions
+            {
+                get { return showInstructions; }
+                set { showInstructions = value; }
+            }
+            #endregion
+            
+            #region ShowOptions
+            /// <summary>
+            /// This property gets or sets the value for 'ShowOptions'.
+            /// </summary>
+            public bool ShowOptions
+            {
+                get { return showOptions; }
+                set { showOptions = value; }
+            }
+            #endregion
+            
+            #region ShowShufflingMessage
+            /// <summary>
+            /// This property gets or sets the value for 'ShowShufflingMessage'.
+            /// </summary>
+            public bool ShowShufflingMessage
+            {
+                get { return showShufflingMessage; }
+                set { showShufflingMessage = value; }
+            }
+            #endregion
+            
+            #region Shuffling
+            /// <summary>
+            /// This property gets or sets the value for 'Shuffling'.
+            /// </summary>
+            public bool Shuffling
+            {
+                get { return shuffling; }
+                set { shuffling = value; }
+            }
+            #endregion
+            
+            #region SoundOff
+            /// <summary>
+            /// This property gets or sets the value for 'SoundOff'.
+            /// </summary>
+            public bool SoundOff
+            {
+                get { return soundOff; }
+                set { soundOff = value; }
+            }
+            #endregion
+            
             #region SoundOption
             /// <summary>
             /// This property gets or sets the value for 'SoundOption'.
@@ -3153,4 +3521,5 @@ namespace Concentration.Components.Pages
     #endregion
 
 }
+
 

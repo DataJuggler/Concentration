@@ -1,5 +1,6 @@
 using Concentration.Components;
 using BlazorStyled;
+using DataJuggler.Blazor.Components;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -9,6 +10,9 @@ builder.Services.AddRazorComponents()
 
 // Required for DataJuggler.Blazor.Componets
 builder.Services.AddBlazorStyled();
+
+// Used to save the player's options (Quick Shuffle)
+builder.Services.AddScoped<CookieService>();
 
 var app = builder.Build();
 

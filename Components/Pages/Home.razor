@@ -7,6 +7,12 @@
 
 <PageTitle>Concentration</PageTitle>
 
+<div class="mobilemessage">
+    <img src="Images/ConcentrationText.png" class="mobilemessagelogo" alt="Concentration" />
+    <div>Concentration is made for a computer screen.</div>
+    <div>Please come back on a desktop or laptop.</div>
+</div>
+
 <div class="fullscreen">
     <ImageComponent ImageUrl="../Images/ConcentrationText.png" Width="330" Height="56" Name="Logo"
         BorderWidth="0" BorderColor="@Color.Transparent" ClassName="logoimage">
@@ -15,17 +21,17 @@
 
 <div class="cardcontainer">
     <BlazorAudioPlayer Parent="this" Visible="false"></BlazorAudioPlayer>
-    <ToggleComponent Name="SoundToggle" Parent="this" Unit="vw" HeightUnit ="vh"
+    <ToggleComponent Name="SoundOption" Parent="this" Unit="vw" HeightUnit ="vh"
         Width="8" CircleColor="@Color.Orange" Height="2.4"  Position="fixed" Left="89.2" Top="91"
         OvalTop=".4" OvalLeft="2" OvalWidth="1.6" OvalHeight="1.4" OvalRadius="50" OvalEndWidth=".4"        
-        CircleLeftOn="-.68"  CircleLeftOff="-2.26" CircleTop=".68" On="true"
+        CircleLeftOn="-.68"  CircleLeftOff="-2.26" CircleTop=".68" On="@(!SoundOff)"
         LabelPosition="relative" LabelLeft="2"LabelTop="0"
         LabelFontName="Calibri" LabelFontSizeUnit="vh" LabelFontSize="3.2" LabelColor="@Color.LemonChiffon"        
         CircleWidth=".7" CircleHeight="1" Caption="Sound: " Column1Width="5.2" Column2Width="2.7"
         OvalBackgroundColorOn="Color.CornflowerBlue" OvalBackgroundColorOff="@Color.DimGray">
     </ToggleComponent>
-    <Label Name="InningLabel" Parent="this" Text="Inning: 0" ClassName="inninglabel"></Label>    
-    <Label Name="TricksLabel" Parent="this" Text="Tricks: 0" ClassName="trickslabel"></Label>
+    <Label Name="InningLabel" Parent="this" Text="@("Inning: " + Inning)" ClassName="inninglabel"></Label>    
+    <Label Name="TricksLabel" Parent="this" Text="@("Tricks: " + Tricks)" ClassName="trickslabel"></Label>
     <ImageButton ButtonNumber="1" Name="CardButton1" Unit="vw" HeightUnit="vh"
         Height="13.48" Width="5.42" ClickHandler="@ButtonClicked" Position="fixed" Parent="this"
         Left="15.9" Top="15.3"></ImageButton>
@@ -188,10 +194,72 @@
         Left="91.2" Top="95" FontSize="1.28" Text="New Game" 
         TextLeft="92.32" TextTop="95" TextAlign="center">
     </ImageButton>
+    <ImageButton Name="InstructionButton" Position="fixed" ClickHandler="@ButtonClicked"
+        ImageUrl="../Images/RedButton.png" TextColor="@Color.White" Unit="vw" 
+        HeightUnit="vh" ButtonNumber="102" Parent="this" Height="4" Width="9.2" 
+        Left="1.2" Top="95" FontSize="1.28" Text="Instructions" Visible="true"
+        TextLeft="2.76" TextTop="95" TextAlign="center">
+    </ImageButton>
+    <ImageButton Name="OptionsButton" Position="fixed" ClickHandler="@ButtonClicked"
+        ImageUrl="../Images/RedButton.png" TextColor="@Color.White" Unit="vw" 
+        HeightUnit="vh" ButtonNumber="103" Parent="this" Height="4" Width="8" 
+        Left="1.2" Top="90.6" FontSize="1.28" Text="Options"
+        TextLeft="3.08" TextTop="90.6" TextAlign="center">
+    </ImageButton>
     <ImageButton Name="ExposeCardsButton" Position="fixed" ClickHandler="@ButtonClicked"
         ImageUrl="../Images/RedButton.png" TextColor="@Color.White" Unit="vw" 
         HeightUnit="vh" ButtonNumber="101" Parent="this" Height="4" Width="9.2" 
         Left="1.2" Top="95" FontSize="1.28" Text="Expose Cards" Visible="false"
         TextLeft="2.32" TextTop="95" TextAlign="center">
     </ImageButton>
+    @if (ShowShufflingMessage)
+    {
+        <div class="shufflingbox">Shuffling...</div>
+    }
+    @if (ShowOptions)
+    {
+        <div class="instructionsoverlay">
+            <div class="instructionspanel optionspanel">
+                <div class="instructionstitle">Options</div>
+                <div class="optionsrow">
+                    <ToggleComponent Name="QuickShuffleToggle" Parent="this" On="@QuickShuffle" Unit="vw" HeightUnit="vh"
+                        Width="12.7" CircleColor="@Color.Orange" Height="2.4" Position="relative" Left="0" Top="0"
+                        OvalTop=".4" OvalLeft="2" OvalWidth="1.6" OvalHeight="1.4" OvalRadius="50" OvalEndWidth=".4"
+                        CircleLeftOn="-.68" CircleLeftOff="-2.26" CircleTop=".68"
+                        LabelPosition="relative" LabelLeft="2" LabelTop="0"
+                        LabelFontName="Calibri" LabelFontSizeUnit="vh" LabelFontSize="3.2" LabelColor="@Color.LemonChiffon"
+                        CircleWidth=".7" CircleHeight="1" Caption="Quick Shuffle: " Column1Width="9.7" Column2Width="2.7"
+                        OvalBackgroundColorOn="Color.CornflowerBlue" OvalBackgroundColorOff="@Color.DimGray">
+                    </ToggleComponent>
+                </div>
+                <div class="optionsnote">Quick Shuffle skips the face up shuffle at the start of each game.</div>
+                <button class="instructionsclosebutton" @onclick="CloseOptions">Done</button>
+            </div>
+        </div>
+    }
+    @if (ShowInstructions)
+    {
+        <div class="instructionsoverlay">
+            <div class="instructionspanel">
+                <img src="Images/ConcentrationText.png" class="instructionslogo" alt="Concentration" />
+                <div class="instructionstitle">
+                    <span class="suitblack">&#9824;</span>
+                    <span class="suitred">&#9829;</span>
+                    How to Play
+                    <span class="suitred">&#9830;</span>
+                    <span class="suitblack">&#9827;</span>
+                </div>
+                <ol class="instructionslist">
+                    <li>Click <b>New Game</b> to shuffle and deal all 52 cards face down.</li>
+                    <li>Click any card to turn it over. Its value (such as an Ace or a 5) is your target for this inning.</li>
+                    <li>Keep turning over cards to find the other three cards of that value.</li>
+                    <li>Find all four and you win a trick. The four cards are removed from the table.</li>
+                    <li>Turn over a card that doesn't match and the inning is over. The cards flip back face down, so try to remember where they are.</li>
+                    <li>Win all 13 tricks to clear the table. The last four cards are turned over for you.</li>
+                    <li>Try to clear the table in as few innings as you can.</li>
+                </ol>
+                <button class="instructionsclosebutton" @onclick="CloseInstructions">Got It</button>
+            </div>
+        </div>
+    }
 </div>
